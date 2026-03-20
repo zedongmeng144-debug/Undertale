@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>MONSTER TALE</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+*{margin:0;padding:0;box-sizing:border-box;image-rendering:pixelated;-webkit-tap-highlight-color:transparent;}
+html,body{
+  width:100%;height:100%;
+  background:#000;
+  overflow:hidden;
+  font-family:'Press Start 2P',monospace;
+  touch-action:none;
+  user-select:none;
+}
+
+/* ── SCALE CONTAINER ── */
+/* Fixed 640×360 "game viewport" scaled to fit window */
+#scaler{
+  position:fixed;
+  top:0;left:0;
+  width:640px;height:360px;
+  transform-origin:top left;
+  /* JS sets transform:scale(...) */
+}
+
+/* ── SCREENS ── */
+#title-screen,#game-screen,#battle-screen{
+  display:none;
+  position:absolute;inset:0;
+  align-items:center;justify-content:center;
+}
+#title-screen.active,#game-screen.active,#battle-screen.active{display:flex;}
+
+/* ══════ TITLE ══════ */
+#title-screen{background:#000;flex-direction:column;gap:14px;padding:20px;}
+#title-logo{font-size:18px;color:#fff;text-align:center;line-height:2;text-shadow:0 0 16px rgba(255,255,255,0.5);}
+#title-sub{font-size:6px;color:#666;letter-spacing:3px;}
+#title-start{font-size:8px;color:#fff;animation:blink 1s infinite;}
+#title-flavor{font-size:5px;color:#444;text-align:center;line-height:2.4;margin-top:8px;}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+/* ══════ OVERWORLD ══════ */
+#game-screen{background:#000;padding:0;position:relative;}
+/* world canvas fills full 640x360 */
+#world-canvas{position:absolute;top:0;left:0;width:640px;height:360px;display:block;}
+#world-overlay{position:absolute;inset:0;pointer-events:none;}
+
+/* dialogue box – sits at the bottom, 640px wide */
+#dlg-box{
+  display:none;
+  position:absolute;bottom:0;left:0;width:640px;
+  background:rgba(0,0,0,0.96);border-top:3px solid #fff;
+  padding:8px 14px 6px;min-height:72px;pointer-events:auto;
+}
+#dlg-name{font-size:6px;color:#ffff00;margin-bottom:5px;}
+#dlg-text{font-size:6px;color:#fff;line-height:2.2;white-space:pre-wrap;}
+#dlg-arrow{position:absolute;right:10px;bottom:5px;font-size:6px;color:#fff;animation:blink 0.6s infinite;display:none;}
+
+/* minimap – top-right corner */
+#minimap{
+  position:absolute;top:6px;right:6px;
+  background:rgba(0,0,0,0.75);border:2px solid #333;padding:3px;
+}
+
+/* room label */
+#room-label{
+  position:absolute;top:7px;left:7px;
+  font-size:5px;color:#888;background:rgba(0,0,0,0.65);
+  padding:3px 6px;opacity:0;transition:opacity 1s;
+}
+
+/* HP heads-up (top-center in overworld) */
+#ow-hud{
+  position:absolute;top:6px;left:50%;transform:translateX(-50%);
+  background:rgba(0,0,0,0.7);border:1px solid #444;
+  padding:3px 8px;font-size:5px;color:#ff0;white-space:nowrap;
+}
+
+/* ══════ BATTLE ══════ */
+/* Battle is a 640×360 horizontal layout:
+   Left column: enemy + portrait info  (220px)
+   Right column: arena + menu          (420px) */
+#battle-screen{background:#000;align-items:stretch;padding:6px;gap:6px;}
+
+#b-left{
+  width:210px;flex-shrink:0;
+  display:flex;flex-direction:column;gap:4px;
+}
+#b-right{
+  flex:1;
+  display:flex;flex-direction:column;gap:4px;
+}
+
+/* enemy */
+#b-enemy-area{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:2px solid #444;height:110px;position:relative;
+}
+#b-enemy-name{font-size:6px;color:#fff;margin-top:4px;text-align:center;}
+#b-ehp-wrap{font-size:5px;color:#fff;text-align:center;}
+#b-ehp-bar{width:140px;height:7px;background:#500;border:2px solid #fff;margin:3px auto 0;}
+#b-ehp-fill{height:100%;background:#f55;transition:width 0.3s;}
+
+/* battle dialogue / portrait */
+#b-dlg{
+  border:2px solid #fff;
+  padding:6px 8px 6px 64px;
+  position:relative;background:#000;
+  flex:1;min-height:0;
+}
+#b-portrait{position:absolute;left:4px;top:50%;transform:translateY(-50%);}
+#b-dlg-text{font-size:6px;color:#fff;line-height:2;white-space:pre-wrap;}
+#b-dlg-arrow{position:absolute;right:6px;bottom:4px;font-size:5px;color:#fff;animation:blink 0.6s infinite;display:none;}
+
+/* player stats */
+#b-stats{
+  display:flex;justify-content:space-between;align-items:center;
+  font-size:5px;color:#fff;padding:2px;
+}
+#b-hp-wrap{display:flex;align-items:center;gap:4px;}
+#b-hp-bar{width:80px;height:8px;background:#500;border:2px solid #fff;}
+#b-hp-fill{height:100%;background:#ff0;transition:width 0.2s,background 0.4s;}
+
+/* arena */
+#b-arena-outer{display:flex;justify-content:center;}
+#b-arena{
+  position:relative;
+  width:360px;height:148px;
+  background:#000;border:3px solid #fff;overflow:hidden;
+  flex-shrink:0;
+}
+#b-soul{position:absolute;width:14px;height:14px;z-index:20;pointer-events:none;display:none;}
+
+/* menu */
+#b-menu{border:2px solid #fff;padding:5px 8px;background:#000;}
+#b-btns{display:flex;gap:12px;margin-bottom:4px;flex-wrap:wrap;}
+.bbtn{
+  font-family:'Press Start 2P',monospace;font-size:7px;
+  color:#fff;background:none;border:none;cursor:pointer;padding:2px 3px;
+}
+.bbtn.sel{color:#ffff00;}
+.bbtn.sel::before{content:'❤ ';}
+.bbtn:not(.sel)::before{content:'  ';}
+.bbtn:disabled{opacity:0.35;}
+#b-info{font-size:6px;color:#fff;line-height:1.8;min-height:12px;}
+
+/* flash */
+#flash{position:fixed;inset:0;pointer-events:none;z-index:9999;opacity:0;background:#fff;}
+
+/* end overlay */
+#end-overlay{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,0.95);z-index:500;
+  flex-direction:column;align-items:center;justify-content:center;gap:14px;
+}
+#end-overlay.show{display:flex;}
+#end-title{font-size:14px;color:#fff;text-align:center;}
+#end-msg{font-size:6px;color:#aaa;text-align:center;line-height:2.6;}
+#end-btn{
+  font-family:'Press Start 2P',monospace;font-size:7px;
+  color:#fff;background:#000;border:2px solid #fff;
+  padding:7px 18px;cursor:pointer;
+}
+#end-btn:hover,#end-btn:active{background:#fff;color:#000;}
+
+/* battle obstacles */
+.bone{position:absolute;background:#fff;border-radius:2px;z-index:8;pointer-events:none;}
+.bone.blue{background:#44f;box-shadow:0 0 7px #44f;}
+.laser{position:absolute;background:#0ef;box-shadow:0 0 12px #0ef;z-index:8;pointer-events:none;}
+.blaster-el{position:absolute;z-index:7;pointer-events:none;image-rendering:pixelated;}
+
+/* damage number */
+.dmgnum{
+  position:absolute;font-family:'Press Start 2P',monospace;font-size:7px;
+  color:#f55;pointer-events:none;z-index:30;
+  animation:floatup 0.8s forwards;
+}
+@keyframes floatup{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-28px)}}
+
+/* ══════════════════════════════════════
+   TOUCH CONTROLS
+   Left side: D-pad   Right side: A/B buttons
+══════════════════════════════════════ */
+#touch-controls{
+  display:none; /* shown when touch device detected */
+  position:fixed;bottom:0;left:0;right:0;
+  height:130px;
+  pointer-events:none;
+  z-index:8000;
+}
+#touch-controls.visible{display:flex;}
+
+/* D-pad */
+#dpad-wrap{
+  position:absolute;left:12px;bottom:10px;
+  width:126px;height:120px;
+  pointer-events:auto;
+}
+#dpad-wrap button{
+  position:absolute;
+  width:38px;height:38px;
+  background:rgba(255,255,255,0.08);
+  border:2px solid rgba(255,255,255,0.25);
+  border-radius:6px;
+  color:#fff;font-size:14px;
+  cursor:pointer;touch-action:none;
+  display:flex;align-items:center;justify-content:center;
+  font-family:monospace;
+}
+#dpad-wrap button:active,#dpad-wrap button.pressed{
+  background:rgba(255,255,255,0.22);
+  border-color:rgba(255,255,255,0.5);
+}
+#btn-up   {left:44px;top:0;}
+#btn-left {left:0;  top:41px;}
+#btn-right{left:88px;top:41px;}
+#btn-down {left:44px;top:82px;}
+
+/* Action buttons */
+#action-wrap{
+  position:absolute;right:12px;bottom:10px;
+  width:120px;height:90px;
+  pointer-events:auto;
+  display:flex;gap:8px;flex-direction:column;align-items:flex-end;
+}
+#btn-a,#btn-b{
+  width:52px;height:38px;
+  background:rgba(255,255,255,0.08);
+  border:2px solid rgba(255,255,255,0.25);
+  border-radius:8px;
+  color:#fff;font-size:8px;
+  cursor:pointer;touch-action:none;
+  font-family:'Press Start 2P',monospace;
+  display:flex;align-items:center;justify-content:center;
+}
+#btn-a:active,#btn-a.pressed{background:rgba(255,255,100,0.3);border-color:#ff0;}
+#btn-b:active,#btn-b.pressed{background:rgba(255,80,80,0.3);border-color:#f55;}
+#btn-a-label{font-size:5px;color:#888;text-align:right;}
+#btn-b-label{font-size:5px;color:#888;text-align:right;}
+</style>
+</head>
+<body>
+
+<div id="flash"></div>
+
+<!-- SCALE WRAPPER -->
+<div id="scaler">
+
+  <!-- TITLE SCREEN -->
+  <div id="title-screen" class="active">
+    <div id="title-logo">* MONSTER TALE *</div>
+    <div id="title-sub">RPG ADVENTURE</div>
+    <div style="height:10px"></div>
+    <div id="title-start">▶ Zキー / Aボタン でスタート</div>
+    <div id="title-flavor">
+      * ここは　モンスターたちの　すむ　ちか。<br>
+      * むかし　にんげんたちが　かれらを　とじこめた。<br>
+      * しかし　きみは　まよいこんでしまった。<br>
+      * さあ　どうする？
+    </div>
+  </div>
+
+  <!-- GAME SCREEN (overworld) -->
+  <div id="game-screen">
+    <canvas id="world-canvas" width="640" height="360"></canvas>
+    <div id="world-overlay">
+      <div id="room-label">▸ RUINS</div>
+      <div id="ow-hud">HP -- / --</div>
+      <div id="minimap"><canvas id="minimap-canvas" width="64" height="48"></canvas></div>
+      <div id="dlg-box">
+        <div id="dlg-name"></div>
+        <div id="dlg-text"></div>
+        <span id="dlg-arrow">▼</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- BATTLE SCREEN -->
+  <div id="battle-screen">
+    <!-- Left: enemy info -->
+    <div id="b-left">
+      <div id="b-enemy-area">
+        <canvas id="b-enemy-canvas" width="100" height="90"></canvas>
+        <div id="b-enemy-name"></div>
+      </div>
+      <div id="b-ehp-wrap">
+        <span id="b-ehp-label"></span>
+        <div id="b-ehp-bar"><div id="b-ehp-fill"></div></div>
+      </div>
+      <div id="b-dlg">
+        <canvas id="b-portrait" width="54" height="54"></canvas>
+        <div id="b-dlg-text">　</div>
+        <span id="b-dlg-arrow">▼</span>
+      </div>
+    </div>
+
+    <!-- Right: arena + stats + menu -->
+    <div id="b-right">
+      <div id="b-stats">
+        <span id="b-pname">プレイヤー LV1</span>
+        <div id="b-hp-wrap">HP<div id="b-hp-bar"><div id="b-hp-fill"></div></div><span id="b-hp-num"></span></div>
+      </div>
+      <div id="b-arena-outer">
+        <div id="b-arena">
+          <canvas id="b-soul" width="14" height="14"></canvas>
+        </div>
+      </div>
+      <div id="b-menu">
+        <div id="b-btns">
+          <button class="bbtn sel" id="bb-fight" onclick="bMenu('fight')">たたかう</button>
+          <button class="bbtn"     id="bb-act"   onclick="bMenu('act')">こうどう</button>
+          <button class="bbtn"     id="bb-item"  onclick="bMenu('item')">アイテム</button>
+          <button class="bbtn"     id="bb-mercy" onclick="bMenu('mercy')">みのがす</button>
+        </div>
+        <div id="b-info">* どうする？</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- END OVERLAY -->
+  <div id="end-overlay">
+    <div id="end-title"></div>
+    <div id="end-msg"></div>
+    <button id="end-btn" onclick="location.reload()">タイトルへ</button>
+  </div>
+
+</div><!-- /scaler -->
+
+<!-- TOUCH CONTROLS (outside scaler, fixed to real viewport) -->
+<div id="touch-controls">
+  <div id="dpad-wrap">
+    <button id="btn-up"    data-key="ArrowUp">↑</button>
+    <button id="btn-left"  data-key="ArrowLeft">←</button>
+    <button id="btn-right" data-key="ArrowRight">→</button>
+    <button id="btn-down"  data-key="ArrowDown">↓</button>
+  </div>
+  <div id="action-wrap">
+    <div id="btn-a-label">けってい/はなす</div>
+    <button id="btn-a" data-key="z">A</button>
+    <div id="btn-b-label">キャンセル</div>
+    <button id="btn-b" data-key="x">B</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════
+//  RESPONSIVE SCALING
+// ═══════════════════════════════════════════════════════
+const GAME_W=640,GAME_H=360;
+function rescale(){
+  const scaler=document.getElementById('scaler');
+  const sx=window.innerWidth/GAME_W;
+  const sy=window.innerHeight/GAME_H;
+  const s=Math.min(sx,sy);
+  const ox=(window.innerWidth -GAME_W*s)/2;
+  const oy=(window.innerHeight-GAME_H*s)/2;
+  scaler.style.transform=`translate(${ox}px,${oy}px) scale(${s})`;
+}
+rescale();
+window.addEventListener('resize',rescale);
+window.addEventListener('orientationchange',()=>setTimeout(rescale,200));
+
+// ═══════════════════════════════════════════════════════
+//  TOUCH DETECTION & CONTROLS
+// ═══════════════════════════════════════════════════════
+const isTouch=('ontouchstart' in window)||navigator.maxTouchPoints>0;
+if(isTouch) document.getElementById('touch-controls').classList.add('visible');
+
+const keys={};
+// Keyboard
+document.addEventListener('keydown',e=>{keys[e.key]=true;handleKeyPress(e.key);});
+document.addEventListener('keyup',  e=>{keys[e.key]=false;});
+
+// Touch buttons
+document.querySelectorAll('#touch-controls button').forEach(btn=>{
+  const k=btn.dataset.key;
+  function press(){
+    if(!keys[k]){keys[k]=true;handleKeyPress(k);}
+    btn.classList.add('pressed');
+  }
+  function release(){keys[k]=false;btn.classList.remove('pressed');}
+  btn.addEventListener('touchstart',e=>{e.preventDefault();press();},{passive:false});
+  btn.addEventListener('touchend',  e=>{e.preventDefault();release();},{passive:false});
+  btn.addEventListener('touchcancel',e=>{release();});
+  btn.addEventListener('mousedown', ()=>press());
+  btn.addEventListener('mouseup',   ()=>release());
+  btn.addEventListener('mouseleave',()=>release());
+});
+
+function handleKeyPress(k){
+  const confirm=k==='z'||k==='Z'||k==='Enter';
+  const cancel =k==='x'||k==='X'||k==='Escape';
+  if(curScreen==='title'&&(confirm||k===' '))startOverworld();
+  if(curScreen==='overworld'){
+    if(confirm)owInteract();
+    if(cancel) owMenu();
+  }
+  if(curScreen==='battle'){
+    if(confirm&&bState.turn==='player'&&!bState.menuLocked){
+      bMenu(['fight','act','item','mercy'][bState.sel]);
+    }
+    if(k==='ArrowLeft') bSetSel((bState.sel+3)%4);
+    if(k==='ArrowRight')bSetSel((bState.sel+1)%4);
+  }
+}
+
+// Cancel in dialogue (escape / B)
+document.addEventListener('keydown',e=>{
+  if(curScreen==='overworld'&&OW.interacting&&(e.key==='x'||e.key==='X'||e.key==='Escape')){
+    if(owFightTarget){owFightTarget=null;closeDlg();}
+  }
+});
+
+// ═══════════════════════════════════════════════════════
+//  SCREEN MANAGEMENT
+// ═══════════════════════════════════════════════════════
+let curScreen='title';
+function showScreen(s){
+  curScreen=s;
+  document.getElementById('title-screen').classList.toggle('active',s==='title');
+  document.getElementById('game-screen').classList.toggle('active', s==='overworld');
+  document.getElementById('battle-screen').classList.toggle('active',s==='battle');
+}
+
+// ═══════════════════════════════════════════════════════
+//  PIXEL DRAW HELPER
+// ═══════════════════════════════════════════════════════
+function px(ctx,x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+
+// ═══════════════════════════════════════════════════════
+//  MAP DATA  (15×11 tiles, 40px each → 600×440, centred in 640×360)
+// ═══════════════════════════════════════════════════════
+const TILE=40,COLS=15,ROWS=9; // 15*40=600, 9*40=360 fits perfectly
+const ROOMS=[
+  {
+    name:'RUINS エントランス',
+    color:'#120820',floor:'#231240',wall:'#07031a',
+    map:[
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,6,0,0,0,0,0,0,0,1],
+      [1,0,0,1,1,0,0,0,0,1,1,0,0,0,1],
+      [1,0,0,1,0,0,0,0,0,0,1,0,5,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,6,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,1,0,0,0,0,0,0,1,0,0,0,1],
+      [1,0,0,1,1,0,0,0,0,1,1,0,0,0,1],
+      [1,1,1,1,1,1,1,2,1,1,1,1,1,1,1],
+    ],
+    exits:[{tx:7,ty:8,room:1,px:7,py:1}],
+    npcs:[
+      {x:4*TILE,y:4*TILE,sprite:'froggit',name:'フロギット',
+       lines:['* ゲコゲコ。\n* （なにかいおうとしている）','* ゲ？　ゲコゲコ。\n* みのがしてくれると\n* うれしいな。'],
+       canFight:true,hp:20,maxHp:20,atk:3,mercy:0},
+    ],
+    signs:[
+      {x:6*TILE,y:1*TILE,text:'* まよいこんだ　にんげんへ。\n* むやみに　たたかわないで。\n* モンスターにも　こころがある。\n  ―― トリエル'},
+      {x:2*TILE,y:5*TILE,text:'* どうして　こんなところへ？\n* きをつけて。'},
+    ],
+    chests:[{x:12*TILE,y:3*TILE,opened:false,item:{name:'キャンデー',heal:10}}],
+  },
+  {
+    name:'RUINS 深部',
+    color:'#081520',floor:'#142840',wall:'#040a10',
+    map:[
+      [1,1,2,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,1,1,1,0,1,1,1,0,0,0,1],
+      [1,0,0,0,1,0,0,0,0,0,1,0,0,0,1],
+      [1,0,6,0,0,0,0,0,0,0,0,0,6,0,1],
+      [1,0,0,0,1,0,0,5,0,0,1,0,0,0,1],
+      [1,0,0,0,1,1,1,0,1,1,1,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,2,1,1,1,1,1,1,1],
+    ],
+    exits:[
+      {tx:2,ty:0,room:0,px:7,py:7},
+      {tx:7,ty:8,room:2,px:7,py:1},
+    ],
+    npcs:[
+      {x:8*TILE,y:4*TILE,sprite:'napstablook',name:'ナプスタブルーク',
+       lines:['* ……\n* ぼく、だめなやつだから。\n* こことおってもいいよ。','* ……はあ。'],
+       canFight:true,hp:1,maxHp:1,atk:1,mercy:0},
+    ],
+    signs:[
+      {x:2*TILE,y:4*TILE,text:'* きけん！\n* このさきに　つよい\n* モンスターがいます。'},
+      {x:12*TILE,y:4*TILE,text:'* もし　きみがこれをよんでいるなら。\n* ありがとう。\n* …それだけ。'},
+    ],
+    chests:[{x:7*TILE,y:5*TILE,opened:false,item:{name:'スパイダードーナツ',heal:12}}],
+  },
+  {
+    name:'CORE 入口',
+    color:'#001510',floor:'#002a20',wall:'#000a08',
+    map:[
+      [1,1,2,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,4,4,4,4,4,4,4,0,0,0,1],
+      [1,0,0,4,4,0,0,0,0,0,4,4,0,0,1],
+      [1,0,6,4,0,0,0,0,0,0,0,4,6,0,1],
+      [1,0,0,4,4,0,0,0,0,0,4,4,0,0,1],
+      [1,0,0,0,4,4,4,4,4,4,4,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,2,1,1,1,1,1,1,1],
+    ],
+    exits:[
+      {tx:2,ty:0,room:1,px:7,py:7},
+      {tx:7,ty:8,room:3,px:7,py:1},
+    ],
+    npcs:[
+      {x:7*TILE,y:4*TILE,sprite:'flowey',name:'フラウィ',
+       lines:['* やあ　にんげん！\n* ここはCOREだよ。\n* このさきにボスがいる。\n* …がんばれば？','* ぼくはじゃまをしないよ。\n* こんかいは、ね。\n* ふふふ。'],
+       canFight:false,hp:999,maxHp:999,atk:0,mercy:999},
+    ],
+    signs:[
+      {x:2*TILE,y:4*TILE,text:'* CORE　しせつ\n* きけんエリア\n* かんけいしゃいがいたちいりきんし'},
+    ],
+    chests:[],
+  },
+  {
+    name:'最深部 ボス部屋',
+    color:'#151500',floor:'#252500',wall:'#0a0a00',
+    map:[
+      [1,1,2,1,1,1,1,1,1,1,1,1,1,1,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+      [1,0,0,0,0,0,5,0,0,0,0,0,0,0,1],
+      [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    ],
+    exits:[{tx:2,ty:0,room:2,px:7,py:7}],
+    npcs:[
+      {x:7*TILE,y:3*TILE,sprite:'asgore',name:'アスゴア',
+       lines:['* やあ。\n* こんなところまで。\n* よくきたね。','* ごめんね。\n* ここをとおすわけには\n* いかないんだ。\n* ……たたかおう。'],
+       canFight:true,hp:80,maxHp:80,atk:8,mercy:-1},
+      {x:12*TILE,y:5*TILE,sprite:'toriel',name:'トリエル',
+       lines:['* ここまできたのね。\n* すごいわ。\n* でも　きをつけて。','* わたしを　よんでくれれば\n* すぐかけつけるわ。'],
+       canFight:false,hp:100,maxHp:100,atk:0,mercy:999},
+    ],
+    signs:[],
+    chests:[{x:6*TILE,y:7*TILE,opened:false,item:{name:'ホットドッグ',heal:20}}],
+  },
+];
+
+// ═══════════════════════════════════════════════════════
+//  OVERWORLD STATE
+// ═══════════════════════════════════════════════════════
+let OW={roomIdx:0,px:7*TILE,py:4*TILE,dir:2,step:0,af:0,interacting:false,dlgLines:[],dlgIdx:0,dlgCB:null,dlgTyping:false,dlgTimer:null,items:[],hp:20,maxHp:20};
+let owFightTarget=null,owRaf=null;
+
+function currentRoom(){return ROOMS[OW.roomIdx];}
+
+function resetRoomState(){
+  ROOMS.forEach(r=>{
+    r._npcs  =r.npcs.map(n=>({...n}));
+    r._chests=r.chests.map(c=>({...c}));
+    r._signs =r.signs;
+  });
+}
+
+function startOverworld(){
+  showScreen('overworld');
+  OW.roomIdx=0;OW.px=7*TILE;OW.py=4*TILE;
+  resetRoomState();
+  owLoop();
+  showRoomLabel();
+  updateOwHUD();
+}
+
+function owLoop(){
+  cancelAnimationFrame(owRaf);
+  owRaf=requestAnimationFrame(()=>{
+    if(curScreen!=='overworld')return;
+    owUpdate();owDraw();owLoop();
+  });
+}
+
+function owUpdate(){
+  if(OW.interacting)return;
+  const spd=3;let mx=0,my=0;
+  if(keys['ArrowLeft'] ||keys['a']||keys['A']){mx=-spd;OW.dir=3;}
+  if(keys['ArrowRight']||keys['d']||keys['D']){mx= spd;OW.dir=1;}
+  if(keys['ArrowUp']   ||keys['w']||keys['W']){my=-spd;OW.dir=0;}
+  if(keys['ArrowDown'] ||keys['s']||keys['S']){my= spd;OW.dir=2;}
+  if(mx||my){
+    OW.step++;OW.af=Math.floor(OW.step/7)%4;
+    if(canWalk(OW.px+mx,OW.py))OW.px+=mx;
+    if(canWalk(OW.px,OW.py+my))OW.py+=my;
+  }
+  checkExits();
+}
+
+function tileAt(x,y){
+  const c=Math.floor(x/TILE),r=Math.floor(y/TILE);
+  const room=currentRoom();
+  if(r<0||r>=ROWS||c<0||c>=COLS)return 1;
+  return room.map[r][c];
+}
+function canWalk(px2,py2){
+  const m=8;
+  return [[px2+m,py2+m],[px2+TILE-m,py2+m],[px2+m,py2+TILE-m],[px2+TILE-m,py2+TILE-m]]
+    .every(([cx,cy])=>{const t=tileAt(cx,cy);return t!==1&&t!==4;});
+}
+function checkExits(){
+  const pc=Math.floor(OW.px/TILE),pr=Math.floor(OW.py/TILE);
+  for(const ex of currentRoom().exits){
+    if(pc===ex.tx&&pr===ex.ty){OW.roomIdx=ex.room;OW.px=ex.px*TILE;OW.py=ex.py*TILE;showRoomLabel();return;}
+  }
+}
+
+function showRoomLabel(){
+  const el=document.getElementById('room-label');
+  el.textContent='▸ '+currentRoom().name;
+  el.style.opacity='1';
+  setTimeout(()=>el.style.opacity='0',2500);
+}
+function updateOwHUD(){
+  document.getElementById('ow-hud').textContent=`HP ${OW.hp}/${OW.maxHp}`;
+}
+
+function owInteract(){
+  if(OW.interacting){advanceDlg();return;}
+  const fx=OW.px+(OW.dir===1?TILE:OW.dir===3?-TILE:0);
+  const fy=OW.py+(OW.dir===2?TILE:OW.dir===0?-TILE:0);
+  const fc=Math.floor((fx+TILE/2)/TILE),fr=Math.floor((fy+TILE/2)/TILE);
+  const room=currentRoom();
+  for(const s of room._signs||room.signs){
+    if(Math.abs(Math.floor(s.x/TILE)-fc)<=1&&Math.abs(Math.floor(s.y/TILE)-fr)<=1){
+      startOwDlg('','',s.text,null);return;
+    }
+  }
+  for(const ch of room._chests||room.chests){
+    if(Math.abs(Math.floor(ch.x/TILE)-fc)<=1&&Math.abs(Math.floor(ch.y/TILE)-fr)<=1){
+      if(ch.opened){startOwDlg('','','* もうからっぽだ。',null);}
+      else{ch.opened=true;OW.items.push(ch.item);startOwDlg('','',`* チェストをあけた！\n* 「${ch.item.name}」をてにいれた！`,null);}
+      return;
+    }
+  }
+  for(const npc of room._npcs||room.npcs){
+    if(Math.abs(Math.floor(npc.x/TILE)-fc)<=1&&Math.abs(Math.floor(npc.y/TILE)-fr)<=1){
+      const li=Math.min(npc._lineIdx||0,npc.lines.length-1);
+      npc._lineIdx=(li+1);
+      startOwDlg(npc.name,npc.sprite,npc.lines[li],()=>{
+        if(npc.canFight&&npc.hp>0)startOwDlg(npc.name,npc.sprite,'* どうする？\n[A]たたかう　[B]にげる',null,npc);
+      });
+      return;
+    }
+  }
+}
+
+function owMenu(){
+  if(!OW.interacting){
+    const inv=OW.items.map(i=>i.name).join('\n')||'（なし）';
+    startOwDlg('','',`* インベントリ：\n${inv}\n\nHP: ${OW.hp}/${OW.maxHp}`,null);
+  }
+}
+
+function startOwDlg(name,sprite,text,cb,fightTarget){
+  OW.interacting=true;
+  owFightTarget=fightTarget||null;
+  const box=document.getElementById('dlg-box');
+  box.style.display='block';
+  document.getElementById('dlg-name').textContent=name||'';
+  document.getElementById('dlg-arrow').style.display='none';
+  OW.dlgLines=[text];OW.dlgIdx=0;OW.dlgCB=cb||null;
+  typeOwLine(text);
+}
+
+function typeOwLine(text){
+  OW.dlgTyping=true;let i=0;
+  const el=document.getElementById('dlg-text');el.textContent='';
+  clearInterval(OW.dlgTimer);
+  OW.dlgTimer=setInterval(()=>{
+    el.textContent+=text[i++];
+    if(i>=text.length){clearInterval(OW.dlgTimer);OW.dlgTyping=false;document.getElementById('dlg-arrow').style.display='block';}
+  },28);
+}
+
+function advanceDlg(){
+  if(OW.dlgTyping){
+    clearInterval(OW.dlgTimer);
+    document.getElementById('dlg-text').textContent=OW.dlgLines[OW.dlgIdx];
+    OW.dlgTyping=false;document.getElementById('dlg-arrow').style.display='block';return;
+  }
+  if(owFightTarget){const t=owFightTarget;owFightTarget=null;closeDlg();startBattle(t);return;}
+  if(OW.dlgCB){const cb=OW.dlgCB;OW.dlgCB=null;cb();return;}
+  closeDlg();
+}
+
+function closeDlg(){
+  OW.interacting=false;
+  document.getElementById('dlg-box').style.display='none';
+  document.getElementById('dlg-text').textContent='';
+  document.getElementById('dlg-name').textContent='';
+}
+
+// ── OVERWORLD DRAW ──
+function owDraw(){
+  const cv=document.getElementById('world-canvas');
+  const ctx=cv.getContext('2d');
+  const r=currentRoom();
+  ctx.fillStyle=r.color;ctx.fillRect(0,0,GAME_W,GAME_H);
+  for(let row=0;row<ROWS;row++)for(let col=0;col<COLS;col++)drawTile(ctx,col*TILE,row*TILE,r.map[row][col],r);
+  (r._chests||r.chests).forEach(ch=>drawChest(ctx,ch.x,ch.y,ch.opened));
+  (r._signs||r.signs).forEach(s=>drawSign(ctx,s.x,s.y));
+  (r._npcs||r.npcs).forEach(npc=>drawNpcSprite(ctx,npc.x,npc.y,npc.sprite,npc.hp>0||npc.hp===-1));
+  drawPlayer(ctx,OW.px,OW.py,OW.dir,OW.af);
+  drawMinimap();
+}
+
+function drawTile(ctx,tx,ty,t,r){
+  if(t===0){
+    ctx.fillStyle=r.floor;ctx.fillRect(tx,ty,TILE,TILE);
+    ctx.strokeStyle='rgba(255,255,255,0.03)';ctx.strokeRect(tx,ty,TILE,TILE);
+  }else if(t===1){
+    ctx.fillStyle=r.wall;ctx.fillRect(tx,ty,TILE,TILE);
+    ctx.fillStyle='rgba(255,255,255,0.07)';ctx.fillRect(tx,ty,TILE,5);
+  }else if(t===2){
+    ctx.fillStyle=r.floor;ctx.fillRect(tx,ty,TILE,TILE);
+    ctx.fillStyle='#774400';ctx.fillRect(tx+10,ty,TILE-20,TILE);
+    ctx.fillStyle='#ffaa00';ctx.fillRect(tx+12,ty+10,5,5);
+  }else if(t===4){
+    ctx.fillStyle='#001144';ctx.fillRect(tx,ty,TILE,TILE);
+    ctx.fillStyle='#002266';
+    const w=(Date.now()/500+tx/25)%2>1?3:0;
+    ctx.fillRect(tx+5+w,ty+10,10,3);ctx.fillRect(tx+20+w,ty+22,12,3);ctx.fillRect(tx+3+w,ty+30,10,3);
+  }else{
+    ctx.fillStyle=r.floor;ctx.fillRect(tx,ty,TILE,TILE);
+  }
+}
+
+function drawChest(ctx,x,y,opened){
+  ctx.fillStyle=opened?'#443300':'#775500';ctx.fillRect(x+5,y+12,TILE-10,TILE-14);
+  ctx.fillStyle=opened?'#221100':'#997700';ctx.fillRect(x+5,y+12,TILE-10,12);
+  ctx.fillStyle='#ffcc00';ctx.fillRect(x+TILE/2-4,y+20,8,6);
+}
+function drawSign(ctx,x,y){
+  ctx.fillStyle='#552200';ctx.fillRect(x+TILE/2-2,y+24,4,12);
+  ctx.fillStyle='#884400';ctx.fillRect(x+5,y+10,TILE-10,16);
+  ctx.fillStyle='#ffddaa';ctx.fillRect(x+9,y+14,TILE-18,8);
+}
+
+const NPC_SPRITES={
+  froggit:(ctx,x,y,alive)=>drawFroggit(ctx,x,y,alive),
+  napstablook:(ctx,x,y,alive)=>drawNapsta(ctx,x,y,alive),
+  flowey:(ctx,x,y)=>drawFlowey(ctx,x,y),
+  asgore:(ctx,x,y,alive)=>drawAsgore(ctx,x,y,alive),
+  toriel:(ctx,x,y)=>drawToriel(ctx,x,y),
+};
+function drawNpcSprite(ctx,x,y,sprite,alive){
+  (NPC_SPRITES[sprite]||((c,x,y)=>{ctx.fillStyle='#aaa';ctx.fillRect(x+8,y+5,20,20);}))(ctx,x,y,alive);
+}
+function drawFroggit(ctx,x,y,alive){
+  if(!alive)ctx.globalAlpha=0.3;
+  ctx.fillStyle='#44aa44';ctx.fillRect(x+7,y+14,22,14);
+  ctx.fillRect(x+5,y+24,6,10);ctx.fillRect(x+26,y+24,6,10);
+  ctx.fillStyle='#66cc66';ctx.fillRect(x+9,y+6,16,12);
+  ctx.fillStyle='#fff';ctx.fillRect(x+10,y+9,5,5);ctx.fillRect(x+21,y+9,5,5);
+  ctx.fillStyle='#000';ctx.fillRect(x+11,y+10,3,3);ctx.fillRect(x+22,y+10,3,3);
+  ctx.globalAlpha=1;
+}
+function drawNapsta(ctx,x,y,alive){
+  const t=Date.now()/1000;
+  ctx.globalAlpha=alive?0.55+Math.sin(t*2)*0.15:0.2;
+  ctx.fillStyle='#cccccc';ctx.fillRect(x+9,y+4,18,18);
+  ctx.fillStyle='#bbbbbb';for(let i=0;i<5;i++)ctx.fillRect(x+7+i*3,y+20+i*1.5,7,10);
+  ctx.fillStyle='#333';ctx.fillRect(x+12,y+10,5,3);ctx.fillRect(x+21,y+10,5,3);
+  ctx.globalAlpha=1;
+}
+function drawFlowey(ctx,x,y){
+  const t=Date.now()/800;
+  ctx.fillStyle='#446600';ctx.fillRect(x+16,y+22,5,16);
+  for(let i=0;i<6;i++){
+    const a=i/6*Math.PI*2+t*0.3;
+    ctx.fillStyle='#ffff00';ctx.fillRect(x+18+Math.cos(a)*12-4,y+16+Math.sin(a)*12-4,8,8);
+  }
+  ctx.fillStyle='#ffcc00';ctx.fillRect(x+12,y+9,14,14);
+  ctx.fillStyle='#000';ctx.fillRect(x+14,y+12,4,4);ctx.fillRect(x+20,y+12,4,4);
+  ctx.fillRect(x+15,y+20,8,2);
+}
+function drawAsgore(ctx,x,y,alive){
+  if(!alive)ctx.globalAlpha=0.3;
+  ctx.fillStyle='#aa0000';ctx.fillRect(x+4,y+16,28,18);
+  ctx.fillStyle='#cc8800';ctx.fillRect(x+9,y+14,18,16);
+  ctx.fillStyle='#ddaa88';ctx.fillRect(x+9,y+2,18,16);
+  ctx.fillStyle='#ffcc66';ctx.fillRect(x+7,y-2,5,10);ctx.fillRect(x+24,y-2,5,10);
+  ctx.fillStyle='#000';ctx.fillRect(x+12,y+8,4,4);ctx.fillRect(x+22,y+8,4,4);
+  ctx.fillStyle='#fff';ctx.fillRect(x+9,y+17,18,5);
+  ctx.globalAlpha=1;
+}
+function drawToriel(ctx,x,y){
+  ctx.fillStyle='#330066';ctx.fillRect(x+7,y+14,22,20);
+  ctx.fillStyle='#fff';ctx.fillRect(x+9,y+14,18,18);
+  ctx.fillStyle='#eeccaa';ctx.fillRect(x+9,y+2,18,16);
+  ctx.fillRect(x+5,y-2,6,12);ctx.fillRect(x+25,y-2,6,12);
+  ctx.fillStyle='#ffaaaa';ctx.fillRect(x+7,y,3,7);ctx.fillRect(x+26,y,3,7);
+  ctx.fillStyle='#000';ctx.fillRect(x+12,y+8,4,4);ctx.fillRect(x+21,y+8,4,4);
+  ctx.fillStyle='#9900ff';ctx.fillRect(x+14,y+16,8,8);
+}
+function drawPlayer(ctx,x,y,dir,frame){
+  ctx.fillStyle='rgba(0,0,0,0.25)';ctx.fillRect(x+7,y+34,22,5);
+  const lg=[0,3,0,-3][frame]*2;
+  ctx.fillStyle='#cc4444';ctx.fillRect(x+9,y+14,18,16);
+  ctx.fillStyle='#553311';ctx.fillRect(x+9,y+28+lg,7,10);ctx.fillRect(x+20,y+28-lg,7,10);
+  ctx.fillStyle='#ffcc99';ctx.fillRect(x+9,y+2,18,16);
+  const ex=dir===3?-2:dir===1?2:0;
+  ctx.fillStyle='#553311';ctx.fillRect(x+11+ex,y+8,4,4);ctx.fillRect(x+20+ex,y+8,4,4);
+  ctx.fillRect(x+9,y+2,18,6);ctx.fillRect(x+7,y+4,5,5);
+  if(OW.items.length>0){ctx.fillStyle='#ffff00';ctx.fillRect(x+28,y+9,6,6);}
+}
+function drawMinimap(){
+  const cv=document.getElementById('minimap-canvas');
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#000';ctx.fillRect(0,0,64,48);
+  const r=currentRoom();
+  const sw=64/COLS,sh=48/ROWS;
+  for(let row=0;row<ROWS;row++)for(let col=0;col<COLS;col++){
+    const t=r.map[row][col];
+    ctx.fillStyle=t===1?'#333':t===2?'#774400':t===4?'#003':r.floor;
+    ctx.fillRect(col*sw,row*sh,sw-.5,sh-.5);
+  }
+  ctx.fillStyle='#ff0040';
+  ctx.fillRect(Math.floor(OW.px/TILE)*sw+1,Math.floor(OW.py/TILE)*sh+1,sw-2,sh-2);
+}
+
+// ═══════════════════════════════════════════════════════
+//  BATTLE SYSTEM
+// ═══════════════════════════════════════════════════════
+const AW=360,AH=148,SSPD=3.5;
+let bState={turn:'player',enemy:null,eHP:0,eMaxHP:0,pHP:20,pMaxHP:20,sel:0,menuLocked:true,actsDone:0,canMercy:false,obstacles:[],sx:AW/2-7,sy:AH/2-7,gravity:0,onGround:false,soulColor:'#ff0040',soulBlue:false,raf:null};
+let bPlatforms=[],lastBDmg=0,bDlgTimer=null;
+
+function startBattle(npc){
+  showScreen('battle');
+  cancelAnimationFrame(bState.raf);
+  bState={turn:'player',enemy:npc,eHP:npc.hp,eMaxHP:npc.maxHp,pHP:OW.hp,pMaxHP:OW.maxHp,sel:0,menuLocked:true,actsDone:0,canMercy:npc.mercy===0,obstacles:[],sx:AW/2-7,sy:AH/2-7,gravity:0,onGround:false,soulColor:'#ff0040',soulBlue:false,raf:null};
+  document.getElementById('b-enemy-name').textContent=npc.name;
+  document.getElementById('b-ehp-bar').style.display='none';
+  updateBHP();drawBEnemy();
+  bShowDlg([{text:`* ${npc.name}が　あらわれた！`,portrait:'n'}],()=>{
+    document.getElementById('b-ehp-bar').style.display='block';
+    document.getElementById('b-ehp-label').textContent=npc.name+' HP';
+    updateEHP();bState.menuLocked=false;bLockUI(false);setBInfo('* どうする？');
+  });
+}
+
+function drawBEnemy(){
+  const cv=document.getElementById('b-enemy-canvas');const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,100,90);
+  const npc=bState.enemy;if(!npc)return;
+  NPC_SPRITES[npc.sprite]&&NPC_SPRITES[npc.sprite](ctx,10,5,bState.eHP>0);
+  drawBPortrait();
+}
+function drawBPortrait(){
+  const cv=document.getElementById('b-portrait');const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,54,54);
+  const npc=bState.enemy;if(!npc)return;
+  NPC_SPRITES[npc.sprite]&&NPC_SPRITES[npc.sprite](ctx,2,2,bState.eHP>0);
+}
+function updateBHP(){
+  const pct=Math.max(0,bState.pHP/bState.pMaxHP*100);
+  document.getElementById('b-hp-fill').style.width=pct+'%';
+  document.getElementById('b-hp-fill').style.background=pct>50?'#ff0':pct>25?'#f80':'#f33';
+  document.getElementById('b-hp-num').textContent=`${Math.max(0,bState.pHP)}/${bState.pMaxHP}`;
+}
+function updateEHP(){const pct=Math.max(0,bState.eHP/bState.eMaxHP*100);document.getElementById('b-ehp-fill').style.width=pct+'%';}
+function bSetSel(i){
+  if(bState.menuLocked||bState.turn!=='player')return;
+  bState.sel=i;
+  ['bb-fight','bb-act','bb-item','bb-mercy'].forEach((id,j)=>document.getElementById(id).classList.toggle('sel',j===i));
+}
+function bLockUI(lock){['bb-fight','bb-act','bb-item','bb-mercy'].forEach(id=>document.getElementById(id).disabled=lock);}
+function setBInfo(t){document.getElementById('b-info').textContent=t;}
+function setBDlg(t){document.getElementById('b-dlg-text').textContent=t;}
+
+function bShowDlg(lines,cb){
+  bState.menuLocked=true;bLockUI(true);
+  let i=0;
+  function next(){
+    if(i>=lines.length){if(cb)cb();return;}
+    const l=lines[i++];
+    drawBPortrait();
+    bTypeLine(l.text||l,()=>{
+      document.getElementById('b-dlg-arrow').style.display='block';
+      bDlgTimer=setTimeout(()=>{document.getElementById('b-dlg-arrow').style.display='none';next();},l.pause||950);
+    });
+  }
+  next();
+}
+function bTypeLine(text,cb){
+  let i=0;const el=document.getElementById('b-dlg-text');el.textContent='';clearInterval(bDlgTimer);
+  bDlgTimer=setInterval(()=>{el.textContent+=text[i++];if(i>=text.length){clearInterval(bDlgTimer);if(cb)cb();}},30);
+}
+
+function bMenu(action){
+  if(bState.menuLocked||bState.turn!=='player')return;
+  bState.menuLocked=true;bLockUI(true);
+  if(action==='fight')bDoFight();
+  else if(action==='act')bDoAct();
+  else if(action==='item')bDoItem();
+  else if(action==='mercy')bDoMercy();
+}
+
+function bDoFight(){
+  const npc=bState.enemy;
+  const hit=Math.random()>(npc.name==='アスゴア'?0.5:npc.name==='ナプスタブルーク'?0.01:0.7);
+  if(hit){
+    const dmg=Math.floor(5+Math.random()*5);
+    bState.eHP=Math.max(0,bState.eHP-dmg);updateEHP();
+    bFlash('#fff');
+    const cv=document.getElementById('b-enemy-canvas');cv.style.filter='brightness(3)';setTimeout(()=>cv.style.filter='',280);
+    spawnDmgNum(AW-60,30,dmg,'#f55');
+    setBInfo(`* ${dmg}のダメージ！`);
+    if(bState.eHP<=0){setTimeout(bEnemyDefeated,600);return;}
+    const hurtLines={froggit:['* ゲコ！\n* （いたい）'],napstablook:['* ……\n* （だいじょうぶ）'],asgore:['* ……！\n* なかなかやる。'],toriel:[''],flowey:['']};
+    const p=hurtLines[npc.sprite]||['* ……'];
+    bShowDlg([{text:p[0],portrait:'n'}],()=>bEnemyTurn());
+  }else{
+    setBInfo('* かわされた！');
+    const dg={froggit:['* ゲコゲコ！\n* （よけた！）'],napstablook:['* ……\n* （ぼんやりかわした）'],asgore:['* そのくらいでは。'],flowey:['* おそいよ！'],toriel:['']};
+    const p=dg[npc.sprite]||['* …'];
+    bShowDlg([{text:p[0],portrait:'n'}],()=>bEnemyTurn());
+  }
+}
+function bDoAct(){
+  bState.actsDone++;
+  const npc=bState.enemy;
+  const acts={
+    froggit:['* フロギットをみつめた。\n* ちょっとなかよくなった。','* フロギットをはげました。\n* うれしそうだ。','* えさをあげた。\n* みのがす　よういができた。'],
+    napstablook:['* はげました。\n* 「……ありがとう」','* いっしょにねそべった。\n* 「……すごくいいね」\n* みのがす　よういができた。'],
+    asgore:['* はなしかけた。\n* 「……きみはやさしいね」','* みつめた。\n* 「……ごめんね」'],
+    flowey:['* みつめた。\n* 「なに？」'],
+    toriel:['* はなしかけた。\n* 「…きをつけてね」'],
+  };
+  const pool=acts[npc.sprite]||['* …なにもおきなかった。'];
+  const txt=pool[Math.min(bState.actsDone-1,pool.length-1)];
+  if(bState.actsDone>=2||npc.mercy===0)bState.canMercy=true;
+  bShowDlg([{text:txt,portrait:'n'}],()=>bEnemyTurn());
+}
+function bDoItem(){
+  if(OW.items.length===0){
+    bShowDlg([{text:'* アイテムがない。',portrait:'n'}],()=>{bState.menuLocked=false;bLockUI(false);setBInfo('* どうする？');});
+    return;
+  }
+  const item=OW.items.shift();
+  bState.pHP=Math.min(bState.pMaxHP,bState.pHP+(item.heal||10));
+  updateBHP();bFlash('#ffff88');
+  bShowDlg([{text:`* 「${item.name}」をつかった。\n* HP ${item.heal}かいふく！`,portrait:'n'}],()=>bEnemyTurn());
+}
+function bDoMercy(){
+  if(!bState.canMercy){
+    bShowDlg([{text:'* まだみのがせない。\n* こうどうがひつよう。',portrait:'n'}],()=>{bState.menuLocked=false;bLockUI(false);setBInfo('* どうする？');});
+    return;
+  }
+  bState.turn='over';
+  bShowDlg([{text:`* ${bState.enemy.name}をみのがした。`,portrait:'n'}],()=>endBattle('spare'));
+}
+
+// ── ENEMY TURN ──
+const P1=['boneH','boneRain','boneWalls','blaster','blueGrav'];
+const P2=['boneH','boneRain','boneWalls','blaster','blueGrav','chaos'];
+
+function bEnemyTurn(){
+  bState.turn='enemy';
+  document.getElementById('b-soul').style.display='block';
+  bState.sx=AW/2-7;bState.sy=AH/2-7;bState.gravity=0;bState.soulBlue=false;bState.soulColor='#ff0040';
+  drawBSoul();
+
+  const pool=bState.enemy.name==='アスゴア'?P2:P1;
+  const pat=pool[Math.floor(Math.random()*pool.length)];
+  const pre={froggit:'* ゲコゲコ！',napstablook:'* ……（なんとなく）',asgore:'* さあ！',flowey:'* ふははは！',toriel:'…'};
+  setBDlg(pre[bState.enemy.sprite]||'* こうげき！');setBInfo('* てきのこうげき！');
+  clearBArena();
+  setTimeout(()=>{
+    runBPattern(pat);
+    bArenaLoop(bState.enemy.name==='アスゴア'?4800:3400,()=>bTurnEnd());
+  },500);
+}
+
+function runBPattern(name){
+  const a=document.getElementById('b-arena');
+  if(name==='boneH'){
+    for(let i=0;i<6;i++)setTimeout(()=>{
+      const y=15+Math.floor(Math.random()*5)*26;const l=Math.random()>0.5;
+      addBObs(l?-80:AW,y,80,9,l?4.5:-4.5,0);
+    },i*400);
+  }else if(name==='boneRain'){
+    for(let i=0;i<12;i++)setTimeout(()=>addBObs(10+Math.random()*(AW-20),-20,9,32,0,3.5),i*210);
+  }else if(name==='boneWalls'){
+    addBObs(-24,0,24,AH,3,0);addBObs(AW,0,24,AH,-3,0);
+    for(let i=0;i<4;i++)setTimeout(()=>addBObs(15+Math.random()*(AW-30),-20,9,30,0,3),600+i*340);
+  }else if(name==='blaster'){
+    [50,160,265].forEach((bx,i)=>setTimeout(()=>fireBBlaster(a,bx),i*560));
+  }else if(name==='blueGrav'){
+    bState.soulBlue=true;bState.soulColor='#4488ff';drawBSoul();
+    addBPlat(0,AH-10,AW,10);addBPlat(15,106,80,9);addBPlat(190,82,80,9);
+    for(let i=0;i<10;i++)setTimeout(()=>addBObs(10+Math.random()*(AW-20),-20,9,32,0,3),i*280);
+  }else if(name==='chaos'){
+    addBObs(-24,0,24,AH,3.5,0);addBObs(AW,0,24,AH,-3.5,0);
+    for(let i=0;i<8;i++)setTimeout(()=>addBObs(10+Math.random()*(AW-20),-20,9,32,(Math.random()-.5)*2,3.5,'blue'),i*230);
+    [70,180,280].forEach((bx,i)=>setTimeout(()=>fireBBlaster(a,bx),800+i*560));
+  }
+}
+
+function fireBBlaster(arena,bx){
+  const cv=document.createElement('canvas');
+  cv.className='blaster-el';cv.width=54;cv.height=48;
+  cv.style.left=bx+'px';cv.style.top='-4px';
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#ccddff';ctx.fillRect(4,0,46,36);
+  ctx.fillStyle='#000';ctx.fillRect(8,5,12,14);ctx.fillRect(34,5,12,14);
+  ctx.fillStyle='#88aaff';ctx.fillRect(10,7,8,10);ctx.fillRect(36,7,8,10);
+  ctx.fillStyle='#ccddff';for(let i=0;i<4;i++)ctx.fillRect(7+i*10,36,8,12);
+  arena.appendChild(cv);
+  setTimeout(()=>{
+    if(!cv.parentNode)return;cv.style.filter='brightness(4)';
+    const beam=document.createElement('div');
+    beam.className='laser';beam.style.cssText=`left:${bx+22}px;top:44px;width:10px;height:${AH}px;`;
+    arena.appendChild(beam);
+    bState.obstacles.push({el:beam,x:bx+22,y:44,w:10,h:AH,type:'laser',born:Date.now(),life:700});
+    setTimeout(()=>{beam.remove();cv.remove();},750);
+  },880);
+}
+
+function addBObs(x,y,w,h,vx,vy,cls){
+  const a=document.getElementById('b-arena');
+  const el=document.createElement('div');
+  el.className='bone'+(cls?' '+cls:'');
+  el.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
+  a.appendChild(el);
+  bState.obstacles.push({el,x,y,w,h,vx:vx||0,vy:vy||0,type:'bone',born:Date.now(),life:9999});
+}
+function addBPlat(x,y,w,h){
+  const a=document.getElementById('b-arena');const el=document.createElement('div');
+  el.className='bone blue';el.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
+  a.appendChild(el);bPlatforms.push({el,x,y,w,h});
+}
+function clearBArena(){
+  cancelAnimationFrame(bState.raf);
+  document.getElementById('b-arena').querySelectorAll('.bone,.laser,.blaster-el').forEach(e=>e.remove());
+  bState.obstacles=[];bPlatforms=[];
+}
+function drawBSoul(){
+  const cv=document.getElementById('b-soul');const ctx=cv.getContext('2d');
+  ctx.clearRect(0,0,14,14);const c=bState.soulColor;
+  const h=[[0,1,0,1,0],[1,1,1,1,1],[1,1,1,1,1],[0,1,1,1,0],[0,0,1,0,0]];
+  ctx.fillStyle=c;
+  for(let r=0;r<h.length;r++)for(let cc=0;cc<h[r].length;cc++)if(h[r][cc])ctx.fillRect(cc*3-1,r*3+1,3,3);
+  cv.style.left=bState.sx+'px';cv.style.top=bState.sy+'px';
+}
+
+function bArenaLoop(dur,done){
+  const start=Date.now();
+  function loop(){
+    if(bState.turn!=='enemy'){cancelAnimationFrame(bState.raf);return;}
+    const now=Date.now();
+    if(keys['ArrowLeft'] ||keys['a']||keys['A'])bState.sx-=SSPD;
+    if(keys['ArrowRight']||keys['d']||keys['D'])bState.sx+=SSPD;
+    if(bState.soulBlue){
+      if((keys['ArrowUp']||keys['w']||keys['W'])&&bState.onGround){bState.gravity=-5.5;bState.onGround=false;}
+      bState.gravity=Math.min(bState.gravity+0.32,7);bState.sy+=bState.gravity;bState.onGround=false;
+      for(const p of bPlatforms){
+        if(bState.sx+2<p.x+p.w&&bState.sx+12>p.x&&bState.sy+12>=p.y&&bState.sy+12<=p.y+p.h+6&&bState.gravity>=0){
+          bState.sy=p.y-14;bState.gravity=0;bState.onGround=true;
+        }
+      }
+    }else{
+      if(keys['ArrowUp']  ||keys['w']||keys['W'])bState.sy-=SSPD;
+      if(keys['ArrowDown']||keys['s']||keys['S'])bState.sy+=SSPD;
+    }
+    bState.sx=Math.max(2,Math.min(AW-14,bState.sx));
+    bState.sy=Math.max(2,Math.min(AH-14,bState.sy));
+    const sr={x:bState.sx+2,y:bState.sy+2,w:10,h:10};
+    bState.obstacles=bState.obstacles.filter(ob=>{
+      if(!ob.el||!ob.el.parentNode)return false;
+      if(ob.type!=='laser'){
+        ob.x+=ob.vx;ob.y+=ob.vy;ob.el.style.left=ob.x+'px';ob.el.style.top=ob.y+'px';
+        if(ob.x>AW+120||ob.x<-120||ob.y>AH+60||ob.y<-60){ob.el.remove();return false;}
+      }
+      if(ob.type==='laser'&&now-ob.born>ob.life){ob.el.remove();return false;}
+      const ow=parseFloat(ob.el.style.width)||ob.w||9;
+      const oh=parseFloat(ob.el.style.height)||ob.h||9;
+      if(sr.x<ob.x+ow&&sr.x+sr.w>ob.x&&sr.y<ob.y+oh&&sr.y+sr.h>ob.y){
+        if(now-lastBDmg>380){
+          lastBDmg=now;const dmg=bState.enemy.atk||2;
+          bState.pHP=Math.max(0,bState.pHP-dmg);updateBHP();bFlash('#f22');
+          spawnDmgNum(bState.sx+20,bState.sy-8,dmg,'#f55');
+          if(bState.pHP<=0){bState.turn='over';cancelAnimationFrame(bState.raf);clearBArena();document.getElementById('b-soul').style.display='none';setTimeout(()=>endBattle('dead'),600);return false;}
+        }
+      }
+      return true;
+    });
+    drawBSoul();
+    if(now-start<dur)bState.raf=requestAnimationFrame(loop);
+    else{cancelAnimationFrame(bState.raf);done();}
+  }
+  bState.raf=requestAnimationFrame(loop);
+}
+
+function bTurnEnd(){
+  if(bState.turn==='over')return;
+  clearBArena();document.getElementById('b-soul').style.display='none';
+  bState.soulBlue=false;bState.soulColor='#ff0040';bState.turn='player';
+  const aft={froggit:['* ゲコ…（つかれた）'],napstablook:['* ……（ぼうっとしてる）'],asgore:['* どうだ？\n* まだいけるかい？'],flowey:['* まだまだ！']};
+  const pool=aft[bState.enemy.sprite]||['* ……'];
+  bShowDlg([{text:pool[Math.floor(Math.random()*pool.length)],portrait:'n'}],()=>{
+    bState.menuLocked=false;bLockUI(false);bSetSel(0);setBInfo('* どうする？');
+  });
+}
+function bEnemyDefeated(){
+  bState.turn='over';clearBArena();document.getElementById('b-soul').style.display='none';
+  const npc=bState.enemy;
+  const room=ROOMS[OW.roomIdx];const rn=room._npcs.find(n=>n.name===npc.name);if(rn)rn.hp=0;
+  const dl={
+    froggit:[{text:'* フロギットはきえていった。\n* …ゲコ。',portrait:'n'}],
+    napstablook:[{text:'* ナプスタブルークはきえた。\n* なんだかかなしい。',portrait:'n'}],
+    asgore:[{text:'* アスゴアはたおれた。\n* 「……ありがとう」\n* 「きみがゆめをつなぐのか。」',portrait:'n',pause:1800},{text:'* おめでとう。\n* まおうをたおした。',portrait:'n'}],
+    flowey:[{text:'* （たたかえない）',portrait:'n'}],
+  };
+  const lines=dl[npc.sprite]||[{text:'* てきをたおした。',portrait:'n'}];
+  const gold=npc.name==='アスゴア'?200:Math.floor(npc.maxHp/4);
+  bShowDlg([...lines,{text:`* ${gold}Gをてにいれた！`,portrait:'n'}],()=>{
+    if(npc.name==='アスゴア')endBattle('win');else endBattle('normal');
+  });
+}
+
+function endBattle(type){
+  OW.hp=bState.pHP;updateOwHUD();
+  if(type==='dead'){showEnd('GAME OVER','* あなたはちりとなった。\n\n* でもだいじょうぶ。\n* またやりなおせる。');}
+  else if(type==='win'){showEnd('★ クリア ★','* おめでとう！\n* きみはちかをでた。\n\n* モンスターたちは\n* じゆうをてにいれた。\n\n* DETERMINATION.');}
+  else{showScreen('overworld');setTimeout(()=>startOwDlg('','','* （たたかいがおわった）',null),300);}
+}
+function showEnd(title,msg){
+  document.getElementById('end-overlay').classList.add('show');
+  document.getElementById('end-title').textContent=title;
+  document.getElementById('end-msg').textContent=msg;
+}
+
+function spawnDmgNum(x,y,n,c){
+  const a=document.getElementById('b-arena');const el=document.createElement('div');
+  el.className='dmgnum';el.style.left=Math.min(AW-30,Math.max(0,x))+'px';el.style.top=Math.min(AH-20,Math.max(0,y))+'px';
+  el.style.color=c||'#f55';el.textContent='-'+n;a.appendChild(el);setTimeout(()=>el.remove(),900);
+}
+function bFlash(c){
+  const f=document.getElementById('flash');f.style.background=c||'#fff';f.style.opacity='0.6';f.style.transition='none';
+  setTimeout(()=>{f.style.transition='opacity 0.14s';f.style.opacity='0';},55);
+}
+
+// ═══════════════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════════════
+resetRoomState();
+</script>
+</body>
+</html>
